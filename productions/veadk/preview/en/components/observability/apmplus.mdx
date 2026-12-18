@@ -21,6 +21,10 @@ Skill download and load counts are recorded through the `gen_ai_skill_download_c
 The APMPlus exporter writes the effective values of the VeADK default headers (`veadk-source`, `veadk-version`, `User-Agent`, `X-Client-Request-Id`, `x-is-encrypted`) as identically named tags on every span, enabling tag-based search in APMPlus. Set `MODEL_AGENT_CLIENT_REQ_ID` to search spans by the `X-Client-Request-Id` tag; tag names are case-sensitive.
 </Note>
 
+<Note>
+APMPlus metrics automatically carry VeADK identity dimensions on export: `veadk_source`, `veadk_version`, and `user_agent`, sourced from the VeADK default headers. These dimensions are recorded alongside each metric's existing business dimensions (such as model name, operation type, and skill identifiers), enabling source-based filtering in APMPlus.
+</Note>
+
 ## When to use
 
 - You want unified trace observation for your agent on Volcengine APMPlus;

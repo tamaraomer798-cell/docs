@@ -380,6 +380,10 @@ video_part = types.Part(
 )
 ```
 
+<Note>
+使用 Responses API 时，模型返回的推理内容会作为思维片段包含在响应中，与普通文本内容区分。流式输出和最终结果均保留推理内容。
+</Note>
+
 ### 配置方舟上下文管理
 
 对于支持 `context_management` 的模型，可通过 `model_extra_config` 提供配置。以下片段请求清理较早的思维内容，仅保留最近一个思维轮次：

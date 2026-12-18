@@ -1,0 +1,28 @@
+---
+title: "Changelog"
+zh_link: "/productions/veadk-go/preview/zh/changelog"
+---
+
+This changelog records public user-facing changes covered by the VeADK Go Preview documentation. The current Preview targets the V2 module. Published V1 releases remain on the V1 maintenance line.
+
+## v2.0.1
+
+| Module | Change | Link |
+| --- | --- | --- |
+| Workflow | Added `workflow` package: provides `FuncNode`, `DynamicNode`, `RouteNode`, `AskNode`, `AgentNode` node types and `Builder` orchestration for sequential, conditional, parallel, dynamic, and human-in-the-loop scenarios, with progress events, state updates, and tracing. | [Workflow Orchestration](/productions/veadk-go/preview/en/components/agent/workflow) |
+| Session | Added `Runner.UpdateSession` and package-level `runner.UpdateSession` to append state, content, or artifact-version references to an existing session without executing the agent. Simple App now exposes a `POST /sessions/{session_id}:update` HTTP endpoint. | [Short-Term Sessions](/productions/veadk-go/preview/en/components/session) |
+| App | AgentKit Server App now provides a `DELETE .../artifacts/{artifact_name}/versions/{version}` endpoint to delete a single artifact version. | [Deploy to AgentKit](/productions/veadk-go/preview/en/deploy/agentkit) |
+| Observability | Added `gen_ai.response.id` trace attribute: the model service response identifier is recorded automatically before the model span ends. Ark models record the `x-request-id` response header first; the ADK OpenAI Responses adapter records `openai_response_id`. `llmagent.New` enables this automatically—no extra configuration needed. | [Observability](/productions/veadk-go/preview/en/components/observability) |
+| Observability | The `gen_ai.chat_completions.streaming_time_per_output_token` metric is now actually recorded during streaming requests; the metric name and labels match the existing definition. | [Observability](/productions/veadk-go/preview/en/components/observability) |
+| Observability | Added model telemetry APIs: `observability.WrapModel`, `ModelTelemetryConfig`, `ModelTracingConfigured`, and `AgentTelemetryCallback` to record request/response model, sampling parameters, usage (including cached tokens), and function declarations on the model span. | [Observability](/productions/veadk-go/preview/en/components/observability) |
+| Observability | Added LLM message content capture: control request/response content recording in traces via `opentelemetry.trace_content` or `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`, aligned with veadk-python content format. | [Observability](/productions/veadk-go/preview/en/components/observability) |
+| Observability | Added `gen_ai.usage.cache_read_input_tokens` attribute for cached input token count. | [Observability](/productions/veadk-go/preview/en/components/observability) |
+| Observability | Fixed LLM exception metric undercounting: exception counting now uses `OnModelErrorCallback`, and `AppendObservability` moves the observability plugin to the first position so business fallback plugins do not interfere with exception counting. | [Observability](/productions/veadk-go/preview/en/components/observability) |
+| Knowledge Base | Fixed `LoadKnowledgeBaseTool` parameter schema root type to `object`: some model servers require tool parameter root type to be `object`; the previous `[null, object]` schema caused the first request to be rejected. The tool name, required `query` field, retrieval interface, and return type are unchanged. | [Knowledge Base](/productions/veadk-go/preview/en/components/knowledge) |
+| Model | Fixed an issue where reasoning content was mixed into the message body in multi-turn conversations. Reasoning content is now stored in the message's reasoning field, separate from body text and tool calls. | [Models and Agents](/productions/veadk-go/preview/en/components/agent/model) |
+
+## V1
+
+| Module | Change | Link |
+| --- | --- | --- |
+| V1 maintenance line | Visible V1 releases currently include `v1.0.0` and `v1.0.1`. Existing V1 projects continue to use the module path without `/v2`. | [Installation](/productions/veadk-go/preview/en/get-started/installation) |

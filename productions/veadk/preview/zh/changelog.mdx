@@ -5,14 +5,15 @@ en_link: "/productions/veadk/preview/en/changelog"
 
 本更新日志累计记录 VeADK 1.0.0 至当前版本的全部公开用户能力变化，已发布版本按从新到旧排列。
 
-## 未发布
+## 1.2.3
 
-以下变更尚未对应已发布版本，基于 Preview 源码整理。
+VeADK 1.2.3 发布于 2026 年 12 月 18 日。下表列出该版本的公开用户能力变化；完整提交记录见 [GitHub Release](https://github.com/volcengine/veadk-python/releases/tag/1.2.3)。
 
 | 模块 | 变更细节 | 链接 |
 | --- | --- | --- |
 | 模型 | 使用火山方舟 Responses API 时，模型返回的推理内容现在完整保留在响应中：流式输出中推理文本增量与普通文本增量区分处理，最终结果中的推理内容作为思维片段返回。此前部分推理增量在旧版 Ark SDK 下可能丢失。 | [Responses API](/productions/veadk/preview/zh/components/agent/model#responses-api) |
 | 可观测 | APMPlus 指标在上报时自动附加 VeADK 身份维度（`veadk_source`、`veadk_version`、`user_agent`），覆盖 TTFT、TPOT、LLM 调用、工具执行、技能下载与加载等全部指标，便于按来源筛选。 | [APMPlus](/productions/veadk/preview/zh/components/observability/apmplus) |
+| 可观测 | 链路追踪与指标打点过程中的异常现在被隔离，不会影响工具执行结果或模型响应：单个 span 属性记录失败不会阻止后续属性记录，追踪诊断错误不会替换原始工具返回值或流式输出中的错误信息。 | [可观测概述](/productions/veadk/preview/zh/components/observability) |
 
 ## 1.2.2
 

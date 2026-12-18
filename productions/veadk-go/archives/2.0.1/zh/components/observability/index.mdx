@@ -1,0 +1,393 @@
+---
+title: "可观测"
+en_link: "/productions/veadk-go/preview/en/components/observability"
+---
+
+可观测能力用于记录一次智能体调用中的 HTTP 请求、Runner 调用、模型调用、工具调用、错误、延迟和 token 使用量。VeADK Go 基于 OpenTelemetry 提供 `observability.NewPlugin()`、`observability.ADKTelemetryOptions()`、HTTP middleware、导出器配置和有界关闭能力。
+
+## 何时使用
+
+- 需要定位模型、工具、知识库或记忆链路的耗时和错误。
+- 需要把智能体服务接入 APMPlus、Cozeloop、TLS、OTLP Collector、stdout 或文件。
+- 需要在 AgentKit Server App、Simple App 或自定义 ADK launcher 中保留同一条 trace 链路。
+- 需要在退出进程前尽量 flush 已排队的 spans 和 metrics。
+
+## 在 Runner 或 launcher 中启用
+
+如果你直接使用 ADK launcher 或自己组装 `runner.PluginConfig`，需要显式注册 VeADK Go 的可观测插件，并把 ADK telemetry 绑定到同一个 OpenTelemetry provider。
+
+```go
+package main
+
+import (
+	"context"
+	"os"
+
+	veagent "github.com/volcengine/veadk-go/v2/agent/llmagent"
+	"github.com/volcengine/veadk-go/v2/observability"
+	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/cmd/launcher"
+	"google.golang.org/adk/v2/cmd/launcher/full"
+	"google.golang.org/adk/v2/plugin"
+	"google.golang.org/adk/v2/runner"
+	"google.golang.org/adk/v2/session"
+)
+
+func main() {
+	ctx := context.Background()
+	defer observability.Shutdown(ctx)
+
+	a, err := veagent.New(&veagent.Config{
+		ModelName: "deepseek-v4-flash-ga-260731",
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	config := &launcher.Config{
+		AgentLoader:    agent.NewSingleLoader(a),
+		SessionService: session.InMemoryService(),
+		PluginConfig: runner.PluginConfig{
+			Plugins: []*plugin.Plugin{observability.NewPlugin()},
+		},
+		TelemetryOptions: observability.ADKTelemetryOptions(),
+	}
+
+	l := full.NewLauncher()
+	if err := l.Execute(ctx, config, os.Args[1:]); err != nil {
+		panic(err)
+	}
+}
+```
+
+`observability.NewPlugin()` 会根据全局配置或环境变量初始化 exporter。没有任何 exporter 配置时，它会返回一个空插件，业务调用仍可继续执行。
+
+<Note>
+  可观测插件必须排在会从 `OnModelErrorCallback` 返回兜底响应或错误的业务插件之前。ADK 在遇到返回非空响应或错误的回调时会停止回调链，排在后面的观测插件将漏计模型异常。通过 <code>apps.Run</code> 启动 App 服务时，<code>RunConfig.AppendObservability</code> 会自动把可观测插件移到列表首位并保留业务插件的相对顺序。
+</Note>
+
+## 在 App 服务中启用
+
+通过 `apps.Run` 启动 Simple App、A2A App 或 AgentKit Server App 时，`RunConfig` 默认会追加可观测插件和 ADK telemetry options。只有在你需要完全自行管理 provider 和插件生命周期时，才设置 `DisableObservability: true`。
+
+```go
+app := agentkit_server_app.NewAgentkitServerApp(
+	apps.DefaultApiConfig().
+		SetHost("127.0.0.1").
+		SetPort(8000),
+)
+
+err := app.Run(context.Background(), &apps.RunConfig{
+	AgentLoader:    agent.NewSingleLoader(rootAgent),
+	SessionService: session.InMemoryService(),
+})
+```
+
+App 服务还会在 HTTP API handler 外层安装 `observability.HTTPMiddleware`，用于把 HTTP 请求和后续 ADK 调用关联到同一条链路。
+
+## 模型观测
+
+默认情况下，配置 exporter 或注册 `NewPlugin` 不会自动替换模型或安装身份回调。需要在构造 Agent 前显式包装模型并接入身份回调，才能在模型 span 上记录请求/响应模型、采样参数、用量和函数声明等元数据。
+
+### 启用模型观测
+
+使用 `observability.WrapModel` 包装原始模型，并通过 `observability.AgentTelemetryCallback` 在 `BeforeAgentCallbacks` 中接入身份回调：
+
+```go
+package main
+
+import (
+	"context"
+	"flag"
+	"os"
+
+	veagent "github.com/volcengine/veadk-go/v2/agent/llmagent"
+	"github.com/volcengine/veadk-go/v2/apps"
+	"github.com/volcengine/veadk-go/v2/apps/simple_app"
+	"github.com/volcengine/veadk-go/v2/observability"
+	"google.golang.org/adk/v2/agent"
+)
+
+func main() {
+	port := flag.Int("port", 8000, "local HTTP port")
+	flag.Parse()
+
+	agentConfig := &veagent.Config{
+		Config:        llmagent.Config{Name: "my_agent", Model: yourModel},
+		ModelProvider: "ark",
+	}
+
+	// 仅在配置了 trace exporter 时启用模型观测
+	if observability.ModelTracingConfigured() {
+		agentConfig.Model = observability.WrapModel(
+			agentConfig.Model,
+			observability.ModelTelemetryConfig{Provider: "ark"},
+		)
+		agentConfig.BeforeAgentCallbacks = append(
+			[]agent.BeforeAgentCallback{observability.AgentTelemetryCallback("ark")},
+			agentConfig.BeforeAgentCallbacks...,
+		)
+	}
+
+	a, err := veagent.New(agentConfig)
+	if err != nil {
+		panic(err)
+	}
+
+	cfg := apps.DefaultApiConfig().SetHost("127.0.0.1").SetPort(*port)
+	err = apps.Run(context.Background(), &apps.RunConfig{
+		AgentLoader: agent.NewSingleLoader(a),
+	}, simple_app.NewAgentkitSimpleApp(cfg))
+	if err != nil {
+		os.Exit(1)
+	}
+}
+```
+
+### ModelTelemetryConfig
+
+| 参数 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `Provider` | `string` | `unknown` | 模型提供商标识，如 `ark`、`openai`。ADK 的 LLM 接口不暴露此信息，需由调用方传入。 |
+| `ServerAddress` | `string` | — | 模型 API 的完整 base 地址，写入 `server.address` 属性。 |
+| `RequestModel` | `string` | — | 适配器实际发送的固定模型名。忽略 `LLMRequest.Model` 的适配器应设置此项；支持请求覆盖的自定义模型可留空。 |
+
+`ModelTracingConfigured()` 仅检查 trace exporter 配置，不初始化 exporter。在无 exporter、`OTEL_TRACES_EXPORTER=none` 或 `OTEL_SDK_DISABLED=true` 时返回 false，可用于跳过不必要的模型包装。
+
+### 采集内容
+
+包装器在 ADK 结束已有模型 span 前写入以下属性：
+
+| 属性 | 说明 |
+| --- | --- |
+| `gen_ai.request.model` / `gen_ai.response.model` | 实际请求模型。 |
+| `gen_ai.request.type` | 固定为 `chat`。 |
+| `gen_ai.is_streaming` | 是否流式请求。 |
+| `gen_ai.request.max_tokens` | 最大输出 token 数（仅大于 0 时记录）。 |
+| `gen_ai.request.temperature` / `gen_ai.request.top_p` | 采样参数（显式 0 保留）。 |
+| `gen_ai.usage.input_tokens` | 输入 token 数。 |
+| `gen_ai.usage.output_tokens` | 输出 token 数。 |
+| `gen_ai.usage.total_tokens` | 总 token 数。 |
+| `gen_ai.usage.cache_read_input_tokens` | 缓存命中 input token 数。 |
+| `gen_ai.request.functions.N.*` | 函数声明的名称、描述和参数。 |
+| `server.address` | 模型 API base 地址。 |
+| `gen_ai.response.id` | 模型服务返回的响应标识。Ark 模型优先记录 `x-request-id` 响应头，其次记录响应体中的 `id`；使用 ADK OpenAI Responses 适配器时记录 `openai_response_id`。 |
+
+<Note>
+  用量与 veadk-python 对齐：input 使用 `PromptTokenCount`，output 使用 `CandidatesTokenCount`，total 使用 `TotalTokenCount`，缓存命中使用 `CachedContentTokenCount`。未知用量不补零，明确返回的零值会保留。缺少显式 total 时，仅在原始 input 和 output 都已知的情况下推导。这些字段不依赖正文采集开关。
+</Note>
+
+<Note>
+  响应 ID（`gen_ai.response.id`）在模型 span 结束前自动记录，无需额外配置。`llmagent.New` 构造智能体时会自动启用响应 ID 追踪：Ark 模型优先记录 `x-request-id` 响应头，其次记录响应体中的 `id`；使用 ADK OpenAI Responses 适配器时记录 `openai_response_id`。仅 span 处于记录状态时才写入该属性。
+</Note>
+
+## LLM 消息正文采集
+
+LLM 消息正文默认不采集，需要显式开启。有两种开关方式：
+
+### 标准 ADK capture mode
+
+设置 `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` 环境变量：
+
+```bash
+export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY
+```
+
+| 值 | span 正文 | 日志正文 |
+| --- | --- | --- |
+| `SPAN_ONLY` | 采集 | 不采集 |
+| `SPAN_AND_EVENT` | 采集 | 采集 |
+| `EVENT_ONLY` 或 `true` | 不采集 | 采集 |
+| 未设置 | 不采集 | 不采集 |
+
+导出器保留 `gen_ai.input.messages` / `gen_ai.output.messages`。ADK 会省略 JSON 编码超过 60 KiB 的正文属性。
+
+### trace_content 统一开关
+
+`observability.opentelemetry.trace_content` 提供与 veadk-python 兼容的统一正文开关，对应环境变量 `OBSERVABILITY_OPENTELEMETRY_TRACE_CONTENT`。
+
+| `trace_content` | 标准 capture mode 未设置时 | 标准 capture mode 已设置时 |
+| --- | --- | --- |
+| `false` | 关闭各层 span 正文及 ADK 消息日志 | 关闭各层 span 正文及 ADK 消息日志 |
+| `true` | 采用 `SPAN_ONLY` | 保留其 span/log 目的地语义 |
+| 未设置 | 不采集（Go 默认 opt-in） | 保留其 span/log 目的地语义 |
+
+<Warning>
+  该配置在启动时生效，不支持运行时切换 ADK 缓存的 capture mode。应在进程启动前设置。Invocation、Agent、LLM、工具及工具已有别名均遵守该策略；模型、身份、用量和函数声明元数据继续保留。
+</Warning>
+
+### 正文格式
+
+启用正文采集后，VeADK Go 在 LLM span 上生成以下兼容属性和事件：
+
+- 索引属性 `gen_ai.prompt.N.*` / `gen_ai.completion.N.*`，按角色拆分的 system/user/assistant/tool 事件。
+- 兼容字段中的输出角色为 `model`，原始 ADK 消息仍保留 `assistant`。
+- Choice 事件使用 `message.role`、`message.content` 或 `message.parts.*`，工具调用使用 `tool_calls.0.function.arguments`。
+- LLM 和 Agent span 不额外生成 `input.value` / `output.value` 别名。
+
+Invocation 和 Agent span 的 `gen_ai.input` 使用 SDK Content JSON 对象。纯文本/思考输出的 `gen_ai.output` 按 veadk-python 使用 `messages` 数组，parts 包含 `type` 与 `content`；工具和多模态输出回退到 SDK Content 对象。Agent 输出按 invocation、branch 和 agent 隔离，避免并行子 Agent 的最终内容相互覆盖。
+
+## 配置导出器
+
+VeADK Go 支持两类配置方式：环境变量和 `config.yaml`。环境变量适合容器、CI 和 AgentKit Runtime；`config.yaml` 适合本地开发或固定部署包。
+
+### stdout
+
+stdout 适合本地确认 span 结构，不需要外部服务。
+
+```bash
+export OBSERVABILITY_OPENTELEMETRY_STDOUT_ENABLE=true
+export OTEL_SERVICE_NAME=veadk-go-local
+```
+
+### 文件
+
+文件导出适合本地调试或离线排查。
+
+```bash
+export OBSERVABILITY_OPENTELEMETRY_FILE_PATH=./traces.jsonl
+export OTEL_SERVICE_NAME=veadk-go-file
+```
+
+### OTLP
+
+标准 OTLP 适合接入 OpenTelemetry Collector。`OTEL_TRACES_EXPORTER=otlp` 会启用标准 OTLP trace exporter；HTTP protobuf 默认使用 `http://localhost:4318/v1/traces`，gRPC 默认使用 `http://localhost:4317`。
+
+```bash
+export OTEL_TRACES_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+export OTEL_SERVICE_NAME=veadk-go-agent
+```
+
+如果需要传完整 trace URL，使用 trace-specific 变量：
+
+```bash
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://collector.example.com:4318/v1/traces
+export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_TRACES_HEADERS='authorization=Bearer%20${OTLP_TOKEN}'
+```
+
+### APMPlus
+
+APMPlus 需要 endpoint、API Key 和 service name。配置 APMPlus API Key 后，VeADK Go 会启用 GenAI 指标和 APMPlus 自定义指标。
+
+```bash
+export OBSERVABILITY_OPENTELEMETRY_APMPLUS_ENDPOINT=https://apmplus-cn-beijing.volces.com:4318
+export OBSERVABILITY_OPENTELEMETRY_APMPLUS_API_KEY=${APMPLUS_API_KEY}
+export OBSERVABILITY_OPENTELEMETRY_APMPLUS_SERVICE_NAME=veadk-go-agent
+```
+
+### Cozeloop
+
+Cozeloop 使用独立 endpoint、API Key 和 service name。
+
+```bash
+export OBSERVABILITY_OPENTELEMETRY_COZELOOP_ENDPOINT=${COZELOOP_ENDPOINT}
+export OBSERVABILITY_OPENTELEMETRY_COZELOOP_API_KEY=${COZELOOP_API_KEY}
+export OBSERVABILITY_OPENTELEMETRY_COZELOOP_SERVICE_NAME=veadk-go-agent
+```
+
+### TLS
+
+TLS 导出需要 endpoint、region、topic ID 和 AK/SK。AK/SK 应由环境变量或平台 Secret 注入。
+
+```bash
+export OBSERVABILITY_OPENTELEMETRY_TLS_ENDPOINT=${TLS_ENDPOINT}
+export OBSERVABILITY_OPENTELEMETRY_TLS_SERVICE_NAME=veadk-go-agent
+export OBSERVABILITY_OPENTELEMETRY_TLS_REGION=cn-beijing
+export OBSERVABILITY_OPENTELEMETRY_TLS_TOPIC_ID=${TLS_TOPIC_ID}
+export OBSERVABILITY_OPENTELEMETRY_TLS_ACCESS_KEY=${VOLCENGINE_ACCESS_KEY}
+export OBSERVABILITY_OPENTELEMETRY_TLS_SECRET_KEY=${VOLCENGINE_SECRET_KEY}
+```
+
+## `config.yaml` 示例
+
+```yaml
+observability:
+  opentelemetry:
+    trace_content: true
+    stdout:
+      enable: true
+    apmplus:
+      endpoint: "https://apmplus-cn-beijing.volces.com:4318"
+      api_key: "${APMPLUS_API_KEY}"
+      service_name: "veadk-go-agent"
+    otlp:
+      endpoint: "http://localhost:4318/v1/traces"
+      protocol: "http/protobuf"
+```
+
+环境变量会覆盖对应配置。运行中的 provider 不会因为后续环境变量变化而重新初始化，应在服务启动前设置完整配置。
+
+## 配置项
+
+| 配置 | 环境变量 | 说明 |
+| --- | --- | --- |
+| `opentelemetry.trace_content` | `OBSERVABILITY_OPENTELEMETRY_TRACE_CONTENT` | LLM 消息正文统一开关。`false` 关闭各层 span 正文及 ADK 消息日志；`true` 在未指定标准 capture mode 时采用 `SPAN_ONLY`。 |
+| `opentelemetry.stdout.enable` | `OBSERVABILITY_OPENTELEMETRY_STDOUT_ENABLE` | 是否把 span 输出到 stdout。 |
+| `opentelemetry.file.path` | `OBSERVABILITY_OPENTELEMETRY_FILE_PATH` | span 文件输出路径。 |
+| `opentelemetry.otlp.endpoint` | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | OTLP endpoint。trace-specific endpoint 会按完整 trace URL 使用。 |
+| `opentelemetry.otlp.protocol` | `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | 支持 `http/protobuf` 和 `grpc`。 |
+| `opentelemetry.apmplus.endpoint` | `OBSERVABILITY_OPENTELEMETRY_APMPLUS_ENDPOINT` | APMPlus exporter endpoint。 |
+| `opentelemetry.apmplus.api_key` | `OBSERVABILITY_OPENTELEMETRY_APMPLUS_API_KEY` | APMPlus API Key。 |
+| `opentelemetry.apmplus.service_name` | `OBSERVABILITY_OPENTELEMETRY_APMPLUS_SERVICE_NAME` | 服务名，同时可写入 `OTEL_SERVICE_NAME`。 |
+| `opentelemetry.cozeloop.endpoint` | `OBSERVABILITY_OPENTELEMETRY_COZELOOP_ENDPOINT` | Cozeloop exporter endpoint。 |
+| `opentelemetry.cozeloop.api_key` | `OBSERVABILITY_OPENTELEMETRY_COZELOOP_API_KEY` | Cozeloop API Key。 |
+| `opentelemetry.tls.topic_id` | `OBSERVABILITY_OPENTELEMETRY_TLS_TOPIC_ID` | TLS trace log topic。 |
+| `opentelemetry.enable_metrics` | `OBSERVABILITY_OPENTELEMETRY_ENABLE_METRICS` | 是否启用 metrics。APMPlus 配置会自动启用指标。 |
+
+## 采集内容
+
+VeADK Go 会围绕以下对象记录 trace 和指标：
+
+| 对象 | 典型内容 |
+| --- | --- |
+| Invocation | app name、user ID、session ID、invocation ID。 |
+| 智能体 | 智能体名称、调用层级、执行耗时。 |
+| 模型 | 模型名、请求参数、输入 token、输出 token、缓存命中 token、响应 ID、耗时、错误。 |
+| 工具 | 工具名、输入、输出、错误、耗时。 |
+| HTTP | 通过 App 暴露的 HTTP 请求链路。 |
+
+<Warning>
+  开启 prompt、工具输入、工具输出或模型响应采集前，应确认这些内容是否包含用户数据、文件内容、凭证或其他敏感信息。生产环境建议先制定脱敏和保留策略，再接入外部观测平台。
+</Warning>
+
+## 指标
+
+配置 APMPlus API Key 或设置 `OBSERVABILITY_OPENTELEMETRY_ENABLE_METRICS=true` 后，VeADK Go 会自动记录以下 GenAI 指标：
+
+| 指标 | 类型 | 说明 |
+| --- | --- | --- |
+| `gen_ai.chat.count` | Counter | LLM 调用次数。 |
+| `gen_ai.client.token.usage` | Histogram | 输入/输出 token 使用量。 |
+| `gen_ai.client.operation.duration` | Histogram | LLM 操作延迟。 |
+| `gen_ai.chat_completions.exceptions` | Counter | 模型调用返回错误的次数。 |
+| `gen_ai.chat_completions.streaming_time_to_first_token` | Histogram | 流式请求首个 token 延迟。 |
+| `gen_ai.chat_completions.streaming_time_to_generate` | Histogram | 流式请求总生成时间。 |
+| `gen_ai.chat_completions.streaming_time_per_output_token` | Histogram | 流式请求每输出 token 平均耗时。 |
+
+### LLM 异常计数
+
+`gen_ai.chat_completions.exceptions` 统计返回错误给 ADK 的模型调用次数，包括流式输出部分内容后报错以及报错后被兜底插件恢复而 Run 最终成功的情况。它统计异常次数，不是 Agent Run 失败次数或失败率，也不单独统计 provider SDK 内部重试。`WithEnableMetrics(false)` 关闭计数；指标名与现有标签保持不变。
+
+异常计数通过 `OnModelErrorCallback` 实现，观测回调只记录原始错误并返回 `nil, nil`，原始错误传播和兜底行为由 ADK 保持。
+
+<Warning>
+  手动配置 Runner 或 launcher 插件列表时，必须把 <code>observability.NewPlugin()</code> 放在会从 <code>OnModelErrorCallback</code> 返回兜底响应或错误的插件之前，否则 ADK 会提前结束回调链，后面的观测插件会漏计异常。
+</Warning>
+
+## 生命周期
+
+`observability.Init` 只会初始化一次；`NewPlugin` 首次运行时会触发初始化。服务退出前应调用 `observability.Shutdown(ctx)` 或依赖 `apps.Run` 的默认关闭流程。`Shutdown` 和 `ForceFlush` 会受调用方 deadline 和内部五秒上限约束，超过期限的排队 spans 可能丢失。
+
+## 常见问题
+
+| 现象 | 排查方向 |
+| --- | --- |
+| 没有 trace 输出 | 确认至少配置了一个 exporter，或设置了 `OTEL_TRACES_EXPORTER=otlp` / `console`。 |
+| OTLP endpoint 不符合预期 | 泛化变量 `OTEL_EXPORTER_OTLP_ENDPOINT` 会按协议拼接路径；完整 trace URL 用 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`。 |
+| 应用启动但没有观测数据 | `NewPlugin` 配置失败时会返回空插件；检查启动日志中的 exporter 初始化信息。 |
+| 模型 span 缺少用量或模型名 | 确认已通过 `observability.WrapModel` 包装模型，并通过 `AgentTelemetryCallback` 接入身份回调。 |
+| LLM 消息正文未出现在 trace 中 | 确认已设置 `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` 或 `OBSERVABILITY_OPENTELEMETRY_TRACE_CONTENT=true`，且在进程启动前设置。 |
+| 退出时数据不完整 | 确认服务收到 SIGTERM 后有足够 shutdown 时间，或在自定义进程中显式调用 `observability.Shutdown(ctx)`。 |
+| 不想使用默认插件 | 在 `apps.RunConfig` 中设置 `DisableObservability: true`，并自行管理 provider、插件和 shutdown。 |

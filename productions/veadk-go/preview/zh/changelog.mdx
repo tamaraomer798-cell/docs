@@ -5,28 +5,20 @@ en_link: "/productions/veadk-go/preview/en/changelog"
 
 本更新日志记录 VeADK Go Preview 文档覆盖的公开用户能力变化。当前 Preview 面向 V2 模块；V1 已发布版本仍保留在 V1 维护线。
 
-## 未发布
+## v2.0.1
 
 | 模块 | 变更细节 | 链接 |
 | --- | --- | --- |
-| 可观测 | 新增 `gen_ai.response.id` trace 属性：在模型 span 结束前自动记录模型服务返回的响应标识，Ark 模型优先记录 `x-request-id` 响应头，使用 ADK OpenAI Responses 适配器时记录 `openai_response_id`。`llmagent.New` 构造智能体时自动启用，无需额外配置。 | [可观测](/productions/veadk-go/preview/zh/components/observability) |
-| 可观测 | 新增 `gen_ai.chat_completions.streaming_time_per_output_token` 指标：流式请求现在会实际记录每输出 token 平均耗时，指标名与标签与已有定义一致。 | [可观测](/productions/veadk-go/preview/zh/components/observability) |
-| 可观测 | 修复 LLM 异常指标漏报：异常计数改用 `OnModelErrorCallback`，`AppendObservability` 默认把可观测插件移到列表首位，确保业务兜底插件不影响异常统计。 | [可观测](/productions/veadk-go/preview/zh/components/observability) |
-| 可观测 | 新增 LLM 消息正文采集能力：通过 `opentelemetry.trace_content` 或 `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` 控制是否在 trace 中记录请求/响应正文，与 veadk-python 正文格式对齐。 | [可观测](/productions/veadk-go/preview/zh/components/observability) |
-| 可观测 | 新增模型观测 API：`observability.WrapModel`、`ModelTelemetryConfig`、`ModelTracingConfigured` 和 `AgentTelemetryCallback`，用于在模型 span 上记录请求/响应模型、采样参数、用量（含缓存命中 token）和函数声明。 | [可观测](/productions/veadk-go/preview/zh/components/observability) |
-| 可观测 | 用量采集新增 `gen_ai.usage.cache_read_input_tokens` 属性，记录缓存命中 input token 数。 | [可观测](/productions/veadk-go/preview/zh/components/observability) |
+| Workflow | 新增 `workflow` 包：提供 `FuncNode`、`DynamicNode`、`RouteNode`、`AskNode`、`AgentNode` 等节点类型和 `Builder` 编排能力，支持顺序、条件分支、并行合并、动态调度和人工介入等场景，并封装过程事件、状态更新和链路追踪能力。 | [Workflow 编排](/productions/veadk-go/preview/zh/components/agent/workflow) |
 | 会话 | 新增 `Runner.UpdateSession` 和包级 `runner.UpdateSession`，支持在不执行智能体的情况下向已有会话追加状态、消息或 artifact 版本引用。Simple App 同步暴露 `POST /sessions/{session_id}:update` HTTP 接口。 | [短期会话](/productions/veadk-go/preview/zh/components/session) |
 | 应用 | AgentKit Server App 新增 `DELETE .../artifacts/{artifact_name}/versions/{version}` 接口，支持删除单个 artifact 版本。 | [部署到 AgentKit](/productions/veadk-go/preview/zh/deploy/agentkit) |
-| Workflow | 新增 `workflow` 包：提供 `FuncNode`、`DynamicNode`、`RouteNode`、`AskNode`、`AgentNode` 等节点类型和 `Builder` 编排能力，支持顺序、条件分支、并行合并、动态调度和人工介入等场景，并封装过程事件、状态更新和链路追踪能力。 | [Workflow 编排](/productions/veadk-go/preview/zh/components/agent/workflow) |
+| 可观测 | 新增 `gen_ai.response.id` trace 属性：在模型 span 结束前自动记录模型服务返回的响应标识，Ark 模型优先记录 `x-request-id` 响应头，使用 ADK OpenAI Responses 适配器时记录 `openai_response_id`。`llmagent.New` 构造智能体时自动启用，无需额外配置。 | [可观测](/productions/veadk-go/preview/zh/components/observability) |
+| 可观测 | 新增 `gen_ai.chat_completions.streaming_time_per_output_token` 指标：流式请求现在会实际记录每输出 token 平均耗时，指标名与标签与已有定义一致。 | [可观测](/productions/veadk-go/preview/zh/components/observability) |
+| 可观测 | 新增模型观测 API：`observability.WrapModel`、`ModelTelemetryConfig`、`ModelTracingConfigured` 和 `AgentTelemetryCallback`，用于在模型 span 上记录请求/响应模型、采样参数、用量（含缓存命中 token）和函数声明。 | [可观测](/productions/veadk-go/preview/zh/components/observability) |
+| 可观测 | 新增 LLM 消息正文采集能力：通过 `opentelemetry.trace_content` 或 `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` 控制是否在 trace 中记录请求/响应正文，与 veadk-python 正文格式对齐。 | [可观测](/productions/veadk-go/preview/zh/components/observability) |
+| 可观测 | 用量采集新增 `gen_ai.usage.cache_read_input_tokens` 属性，记录缓存命中 input token 数。 | [可观测](/productions/veadk-go/preview/zh/components/observability) |
+| 可观测 | 修复 LLM 异常指标漏报：异常计数改用 `OnModelErrorCallback`，`AppendObservability` 默认把可观测插件移到列表首位，确保业务兜底插件不影响异常统计。 | [可观测](/productions/veadk-go/preview/zh/components/observability) |
 | 知识库 | 修复 `LoadKnowledgeBaseTool` 参数 Schema 根类型为 `object`：部分模型服务端要求工具参数根类型为 `object`，修复前生成的 `[null, object]` 会导致首请求被拒绝；修复后工具名、`query` 必填字段、检索接口和返回结果不变。 | [知识库](/productions/veadk-go/preview/zh/components/knowledge) |
-
-## 当前版本
-
-| 模块 | 变更细节 | 链接 |
-| --- | --- | --- |
-| 版本线 | 主线模块路径升级为 `github.com/volcengine/veadk-go/v2`，并依赖 `google.golang.org/adk/v2`。新项目应使用 V2；V1 维护分支继续使用 `github.com/volcengine/veadk-go` 与 ADK v1。 | [概述](/productions/veadk-go/preview/zh) |
-| 安装 | Preview 安装说明区分 V2 主线和 V1 维护线：V2 在稳定 tag 发布前使用 `@main` 或明确提交验证，V1 存量项目可固定 `v1.0.1`。 | [安装](/productions/veadk-go/preview/zh/get-started/installation) |
-| Runner | 文档新增 `runner.RunText`、`runner.Run`、`runner.UserParts`、`runner.UserBytes` 和 `runner.UserURI` 的首版说明，覆盖纯文本、多 part、多模态和事件流调用路径。 | [快速开始](/productions/veadk-go/preview/zh/get-started/quickstart) |
 | 模型 | 修复多轮对话中推理内容混入正文的问题：推理内容现在写入消息的 reasoning 字段，与正文和工具调用分开保存。 | [模型与智能体](/productions/veadk-go/preview/zh/components/agent/model) |
 
 ## V1

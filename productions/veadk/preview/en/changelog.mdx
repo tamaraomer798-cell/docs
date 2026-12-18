@@ -5,6 +5,15 @@ zh_link: "/productions/veadk/preview/zh/changelog"
 
 This changelog cumulatively lists all public user-facing changes from VeADK 1.0.0 through the current version. Released versions are ordered newest first.
 
+## Unreleased
+
+The following changes have not yet been assigned a released version and are based on Preview source.
+
+| Module | Change details | Link |
+| --- | --- | --- |
+| Model | When using the Volcengine Ark Responses API, reasoning content from the model is now fully preserved in responses: reasoning text deltas are handled separately from regular text deltas during streaming, and reasoning content in final results is returned as thinking parts. Previously, some reasoning deltas could be lost with older Ark SDK versions. | [Responses API](/productions/veadk/preview/en/components/agent/model#responses-api) |
+| Observability | APMPlus metrics now automatically carry VeADK identity dimensions (`veadk_source`, `veadk_version`, `user_agent`) on export, covering TTFT, TPOT, LLM invocation, tool execution, skill download, and skill load metrics, enabling source-based filtering. | [APMPlus](/productions/veadk/preview/en/components/observability/apmplus) |
+
 ## 1.2.2
 
 VeADK 1.2.2 was released on December 11, 2026. The following table lists its public user-facing changes. See the [GitHub Release](https://github.com/volcengine/veadk-python/releases/tag/1.2.2) for the complete commit history.

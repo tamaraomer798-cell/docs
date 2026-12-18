@@ -380,6 +380,10 @@ video_part = types.Part(
 )
 ```
 
+<Note>
+When using the Responses API, reasoning content from the model is included in the response as thinking parts, distinct from regular text content. Both streaming output and final results preserve reasoning content.
+</Note>
+
 ### Configure Ark context management
 
 For models supporting `context_management`, pass settings through `model_extra_config`. This fragment requests removal of older thinking content while retaining the most recent thinking turn:

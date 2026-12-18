@@ -21,6 +21,10 @@ token 用量指标按 `input`、`output` 和 `cache_read` 三个维度分别记�
 APMPlus exporter 会将 VeADK 默认请求头（`veadk-source`、`veadk-version`、`User-Agent`、`X-Client-Request-Id`、`x-is-encrypted`）的有效值写入每条 span 的同名标签，便于在 APMPlus 中按标签检索。设置 `MODEL_AGENT_CLIENT_REQ_ID` 后，可按 `X-Client-Request-Id` 标签检索 span；标签名称区分大小写。
 </Note>
 
+<Note>
+APMPlus 指标在上报时自动附加 VeADK 身份维度：`veadk_source`、`veadk_version` 和 `user_agent`，取自 VeADK 默认请求头。这些维度与各指标原有的业务维度（如模型名称、操作类型、技能标识等）一同记录，便于在 APMPlus 中按来源筛选指标数据。
+</Note>
+
 ## 何时使用
 
 - 需要在火山引擎 APMPlus 平台上统一观测智能体的调用链路；
